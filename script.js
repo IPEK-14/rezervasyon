@@ -4,7 +4,21 @@ const ROOM_IMAGES = {
   "Oda 1": "images/oda-1.jpg",
   "Oda 2": "images/oda-2.jpg",
   "Oda 3": "images/oda-3.jpg",
-  "Oda 4": "images/oda-4.jpg"
+  "Oda 4": "images/oda-4.jpg",
+  "Oda 5": "cumalikizik.jpg",
+  "Oda 6": "cumalikizik.jpg"
+};
+
+const ROOMS = Object.keys(ROOM_IMAGES);
+
+// Oda 1 ve 4 fiyatları ödevden; diğerleri örnek fiyattır
+const ROOM_INFO = {
+  "Oda 1": { tr: "Çift kişilik", en: "Double", price: 2200 },
+  "Oda 2": { price: 2400 },
+  "Oda 3": { price: 2600 },
+  "Oda 4": { tr: "Aile (4 kişi)", en: "Family (4 people)", price: 3400 },
+  "Oda 5": { price: 2800 },
+  "Oda 6": { price: 3000 }
 };
 
 const DEFAULT_RESERVATIONS = [
@@ -107,11 +121,14 @@ const btnSubmit = document.getElementById("btnSubmit");
 const listEl = document.getElementById("reservationList");
 const searchEl = document.getElementById("searchGuest");
 const btnReset = document.getElementById("btnReset");
+const availDateEl = document.getElementById("availDate");
+const availSummaryEl = document.getElementById("availSummary");
+const availListEl = document.getElementById("availList");
 const filterLinks = document.querySelectorAll("#roomFilterList a");
 
 function updateCounts() {
   document.getElementById("countAll").textContent = reservations.length;
-  ["Oda 1", "Oda 2", "Oda 3", "Oda 4"].forEach((room, idx) => {
+  ROOMS.forEach((room, idx) => {
     const el = document.getElementById(`countOda${idx + 1}`);
     if (el) el.textContent = reservations.filter((r) => r.room === room).length;
   });
@@ -156,20 +173,55 @@ function updateLiveCheck() {
   }
 }
 
+function priceText(room) {
+  const info = ROOM_INFO[room];
+  const price = `${info.price.toLocaleString(t("tr-TR", "en-US"))} TL/${t("gece", "night")}`;
+  return info.tr ? `${t(info.tr, info.en)} · ${price}` : price;
+}
+
 function renderRoomCards() {
   document.querySelectorAll(".fiyat[data-oda]").forEach((el) => {
+    el.textContent = priceText(el.dataset.oda);
+  });
+  document.querySelectorAll(".oda-durum[data-oda]").forEach((el) => {
     const next = reservations
       .filter((r) => r.room === el.dataset.oda && r.checkOut > today())
       .sort((a, b) => a.checkIn.localeCompare(b.checkIn))[0];
     el.textContent = next
       ? `${next.guest} (${formatDateTR(next.checkIn)} – ${formatDateTR(next.checkOut)})`
-      : t("Müsait", "Available");
+      : t("Yaklaşan rezervasyon yok", "No upcoming booking");
   });
+}
+
+// Bir oda, giriş günü dahil, çıkış günü hariç doludur
+function renderAvailability() {
+  const date = availDateEl.value;
+  if (!date) {
+    availSummaryEl.textContent = t("Bir tarih seçin.", "Pick a date.");
+    availListEl.innerHTML = "";
+    return;
+  }
+  let free = 0;
+  availListEl.innerHTML = ROOMS.map((room) => {
+    const booking = findConflict(room, date, addDays(date, 1), reservations);
+    if (!booking) free++;
+    return `
+      <button type="button" class="doluluk-oda ${booking ? "dolu" : "bos"}" data-room="${room}" ${booking || date < today() ? "disabled" : ""}>
+        <strong>${escapeHTML(roomName(room))}</strong>
+        <span>${booking ? `${t("Dolu", "Booked")} · ${escapeHTML(booking.guest)}` : t("Boş", "Free")}</span>
+        <small>${escapeHTML(priceText(room))}</small>
+      </button>`;
+  }).join("");
+  availSummaryEl.textContent = t(
+    `${formatDateTR(date)}: ${ROOMS.length} odadan ${free} tanesi boş.`,
+    `${formatDateTR(date)}: ${free} of ${ROOMS.length} rooms free.`
+  );
 }
 
 function renderList() {
   updateCounts();
   renderRoomCards();
+  renderAvailability();
   const query = (searchEl.value || "").trim().toLocaleLowerCase("tr");
   const filtered = reservations.filter((r) => {
     const matchRoom = activeRoomFilter === "ALL" || r.room === activeRoomFilter;
@@ -256,8 +308,29 @@ form.addEventListener("submit", (e) => {
 
   saveReservations(reservations);
   guestEl.value = "";
+  notesEl.value = "";
+  checkInEl.value = "";
+  checkOutEl.value = "";
   renderList();
+  setStatus("ok", t(
+    `Kaydedildi: ${room}, ${guest}, ${formatDateTR(checkIn)} – ${formatDateTR(checkOut)}.`,
+    `Saved: ${roomName(room)}, ${guest}, ${formatDateTR(checkIn)} – ${formatDateTR(checkOut)}.`
+  ));
+  btnSubmit.disabled = true;
+});
+
+availDateEl.addEventListener("input", renderAvailability);
+
+// Boş odaya tıklayınca form o oda ve tarihle dolar
+availListEl.addEventListener("click", (e) => {
+  const card = e.target.closest(".doluluk-oda");
+  if (!card) return;
+  roomEl.value = card.dataset.room;
+  checkInEl.value = availDateEl.value;
+  checkOutEl.value = addDays(availDateEl.value, 1);
   updateLiveCheck();
+  form.scrollIntoView({ behavior: "smooth" });
+  guestEl.focus({ preventScroll: true });
 });
 
 filterLinks.forEach((link) => {
@@ -303,4 +376,5 @@ checkInEl.min = today();
 checkOutEl.min = addDays(today(), 1);
 checkInEl.value = today();
 checkOutEl.value = addDays(today(), 2);
+availDateEl.value = today();
 applyLanguage();
